@@ -96,6 +96,7 @@ def register():
 
 def unregister():
     from .operators import (
+        stop_recording,
         TimelapsePanel,
         StartTimelapseOperator,
         StopTimelapseOperator,
@@ -103,7 +104,11 @@ def unregister():
         ManageTimelapseOperator,
         StepRecoderPreferences
     )
-    
+
+    # Don't leave the depsgraph handler, watchdog timer or helper process
+    # running after the add-on is disabled/reloaded.
+    stop_recording()
+
     # Unregister classes
     bpy.utils.unregister_class(TimelapsePanel)
     bpy.utils.unregister_class(StartTimelapseOperator)
@@ -120,4 +125,5 @@ def unregister():
     del bpy.types.Scene.timelapse_video_folder
     del bpy.types.Scene.timelapse_interval
     del bpy.types.Scene.timelapse_isolate_blender
+    del bpy.types.Scene.timelapse_rec_only_3D_Viewport
 

@@ -299,37 +299,87 @@ class Capture:
 # --------------------------------------------------------------------------
 # stdin command loop
 # --------------------------------------------------------------------------
-def stdin_worker(cap):
+class CommandQueue:
+    """Hands SS commands from the stdin reader to the encoder thread.
+
+    Reading stdin and encoding frames run on separate threads so the pipe is
+    always drained. If encoding were done inline, a slow frame (big PNG,
+    busy CPU while Blender is compositing) would let the 64 KiB pipe fill
+    up, and then Blender's write() would block its main thread = freeze.
+
+    Only the newest pending command is kept: the frame is grabbed when it is
+    encoded, not when it was requested, so working through a backlog would
+    just write many copies of the same picture.
+    """
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.pending = None
+        self.closed = False
+
+    def put(self, cmd):
+        with self.cond:
+            if self.pending is not None:
+                log("encoder busy, skipping frame", self.pending[0])
+            self.pending = cmd
+            self.cond.notify()
+
+    def close(self):
+        with self.cond:
+            self.closed = True
+            self.cond.notify()
+
+    def get(self):
+        with self.cond:
+            while self.pending is None and not self.closed:
+                self.cond.wait()
+            cmd, self.pending = self.pending, None
+            return cmd
+
+
+def parse_ss(line):
+    parts = line.split("|")
+    path = parts[1] if len(parts) > 1 else ""
+    fmt = (parts[2] if len(parts) > 2 else "png").lower()
+    try:
+        quality = int(parts[3]) if len(parts) > 3 else 90
+    except ValueError:
+        quality = 90
+    return path, fmt, quality
+
+
+def stdin_worker(cap, commands):
     for line in sys.stdin:
         line = line.strip()
         if not line:
             continue
         if line in ("Q", "QUIT", "EXIT"):
             log("quit requested")
-            GLib.idle_add(cap.stop)
-            return
+            break
         if not line.startswith("SS|"):
             log("unknown command:", line)
             continue
+        cmd = parse_ss(line)
+        if cmd[0]:
+            commands.put(cmd)
+    else:
+        log("stdin closed (Blender went away)")
 
-        parts = line.split("|")
-        path = parts[1] if len(parts) > 1 else ""
-        fmt = (parts[2] if len(parts) > 2 else "png").lower()
-        try:
-            quality = int(parts[3]) if len(parts) > 3 else 90
-        except ValueError:
-            quality = 90
+    commands.close()
+    GLib.idle_add(cap.stop)
 
-        if not path:
-            continue
+
+def encoder_worker(cap, commands):
+    while True:
+        cmd = commands.get()
+        if cmd is None:
+            return
+        path, fmt, quality = cmd
         try:
             if cap.save_frame(path, fmt, quality):
                 log("wrote", path)
         except Exception as exc:  # one bad frame must not kill the helper
             log("save failed:", exc)
-
-    log("stdin closed (Blender went away)")
-    GLib.idle_add(cap.stop)
 
 
 def main():
@@ -371,7 +421,9 @@ def main():
 
         cap.on_ready = _armed
     else:
-        threading.Thread(target=stdin_worker, args=(cap,), daemon=True).start()
+        commands = CommandQueue()
+        threading.Thread(target=stdin_worker, args=(cap, commands), daemon=True).start()
+        threading.Thread(target=encoder_worker, args=(cap, commands), daemon=True).start()
 
     try:
         cap.loop.run()
