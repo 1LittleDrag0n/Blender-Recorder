@@ -1,21 +1,17 @@
-# Required fields for Blender 4.0+ extensions
-
 schema_version = "1.0.0"
-id = "Blender_recorder"  
+
+id = "Blender_recorder"
 name = "Blender Recorder"
+# Set automatically from the git tag by tools/build_zip.py when releasing.
 version = "1.0.0"
-type = "add-on"
+tagline = "Record your Blender workflow as a timelapse video"
 maintainer = "1LittleDrag0n"
+type = "add-on"
+tags = ["3D View"]
 
-# Optional but recommended fields
-author = "1LittleDrag0n"
-tagline = "Capture Blender of your Workflow with time interval to create timelapse video"
-category = "3D View"
-module = "Blender-Recorder"  
-license = ["GPL-3.0-only"]
-blender_version_min = "4.0.0"
+blender_version_min = "4.2.0"
 
-# List all Python files in your addon
-files = [
-    "__init__.py","operators.py",  # Include all Python files
-]
+license = ["SPDX:GPL-3.0-only"]
+
+[permissions]
+files = "Save timelapse screenshots and videos to disk"
